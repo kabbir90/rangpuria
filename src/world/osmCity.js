@@ -152,8 +152,86 @@ function addWater(group, ways) {
   return count;
 }
 
+
+const LANDMARK_PATTERN = /rangpur|tajhat|jahaj company|shapla|payra|carmichael|begum rokeya|rokeya|town hall|zoo|chikli|ghaghat|collectorate|surabhi|medical college/i;
+
+function elementCenter(element) {
+  if (Number.isFinite(element.lat) && Number.isFinite(element.lon)) {
+    return { lat: element.lat, lon: element.lon };
+  }
+  if (Number.isFinite(element.center?.lat) && Number.isFinite(element.center?.lon)) {
+    return { lat: element.center.lat, lon: element.center.lon };
+  }
+  const points = element.geometry || [];
+  if (!points.length) return null;
+  return {
+    lat: points.reduce((sum, p) => sum + p.lat, 0) / points.length,
+    lon: points.reduce((sum, p) => sum + p.lon, 0) / points.length
+  };
+}
+
+function makeLabelSprite(text) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  canvas.width = 512;
+  canvas.height = 128;
+  context.fillStyle = 'rgba(5, 25, 22, 0.88)';
+  context.beginPath();
+  context.roundRect(8, 12, 496, 104, 24);
+  context.fill();
+  context.font = 'bold 34px sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillStyle = '#eafff6';
+  context.fillText(text.slice(0, 30), 256, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(22, 5.5, 1);
+  return sprite;
+}
+
+function addLandmarks(group, elements) {
+  const candidates = elements.filter(item => LANDMARK_PATTERN.test(item.tags?.name || ''));
+  const seen = new Set();
+  let count = 0;
+  for (const item of candidates) {
+    const name = item.tags?.name?.trim();
+    const center = elementCenter(item);
+    if (!name || !center) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const [x, z] = project(center.lat, center.lon);
+    const marker = new THREE.Group();
+    marker.position.set(x, 0, z);
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.9, 0.35, 16),
+      new THREE.MeshStandardMaterial({ color: '#24c7a0', emissive: '#08785f', emissiveIntensity: 0.45 })
+    );
+    base.position.y = 0.22;
+    marker.add(base);
+    const pin = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 16, 12),
+      new THREE.MeshStandardMaterial({ color: '#f5d58b', emissive: '#9a6821', emissiveIntensity: 0.35 })
+    );
+    pin.position.y = 1.1;
+    marker.add(pin);
+    const label = makeLabelSprite(name);
+    if (label) {
+      label.position.set(0, 5.2, 0);
+      marker.add(label);
+    }
+    group.add(marker);
+    count++;
+  }
+  return count;
+}
+
 async function fetchOverpass() {
-  const query = `[out:json][timeout:60];(way["highway"](${BBOX});way["building"](${BBOX});way["natural"="water"](${BBOX});way["waterway"="riverbank"](${BBOX}););out geom;`;
+  const query = `[out:json][timeout:60];(way["highway"](${BBOX});way["building"](${BBOX});way["natural"="water"](${BBOX});way["waterway"="riverbank"](${BBOX});nwr["name"~"Rangpur|Tajhat|Jahaj Company|Shapla|Payra|Carmichael|Begum Rokeya|Town Hall|Zoo|Chikli|Ghaghat|Collectorate|Surabhi|Medical College",i](${BBOX}););out center geom;`;
   let lastError;
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
@@ -198,6 +276,7 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   const roadCount = addRoads(group, roads);
   const buildingCount = addBuildings(group, buildings, spawn || { x: 0, z: 0 });
   const waterCount = addWater(group, water);
+  const landmarkCount = addLandmarks(group, data.elements || []);
   scene.add(group);
 
   return {
@@ -205,6 +284,7 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
     roadWays: roadCount,
     buildingFootprints: buildingCount,
     waterFeatures: waterCount,
+    landmarks: landmarkCount,
     spawn,
     source: '© OpenStreetMap contributors',
     note: 'City-scale bounding-box extract; not yet clipped to the verified City Corporation boundary.'
