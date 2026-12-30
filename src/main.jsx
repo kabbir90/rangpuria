@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as THREE from 'three';
+import { loadRangpurOSM } from './world/osmCity.js';
 import './style.css';
 
-function World({ quality, cameraMode, running, joystickRef, sprinting }) {
+function World({ quality, cameraMode, running, joystickRef, sprinting, setMapStatus }) {
   const mountRef = useRef(null);
   const modeRef = useRef(cameraMode);
   const runRef = useRef(running);
@@ -17,8 +18,8 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
     if (!host) return;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#9ac9c1');
-    scene.fog = new THREE.Fog('#9ac9c1', 34, 145);
-    const camera = new THREE.PerspectiveCamera(62, host.clientWidth / host.clientHeight, 0.1, 300);
+    scene.fog = new THREE.Fog('#9ac9c1', 900, 11500);
+    const camera = new THREE.PerspectiveCamera(62, host.clientWidth / host.clientHeight, 0.1, 18000);
     camera.position.set(0, 5, 10);
     const renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1.15));
@@ -33,45 +34,52 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
     const hemi = new THREE.HemisphereLight(0xe3fff6, 0x596b62, 2.0);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe6bf, 3.1);
-    sun.position.set(-18, 28, 12);
+    sun.position.set(-1600, 2800, 1200);
     sun.castShadow = quality !== 'low';
     sun.shadow.mapSize.set(quality === 'high' ? 1536 : 1024, quality === 'high' ? 1536 : 1024);
     scene.add(sun);
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ color: '#778c78', roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(18000, 18000), new THREE.MeshStandardMaterial({ color: '#778c78', roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const roadMat = new THREE.MeshStandardMaterial({ color: '#353d3c', roughness: 0.96 });
-    const road = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 180), roadMat);
-    road.position.set(0, 0.07, 0);
-    road.receiveShadow = true;
-    scene.add(road);
-    const sideRoad = new THREE.Mesh(new THREE.BoxGeometry(180, 0.12, 10), roadMat);
-    sideRoad.position.set(0, 0.08, -16);
-    scene.add(sideRoad);
-    const lineMat = new THREE.MeshBasicMaterial({ color: '#e9e1bd' });
-    for (let z = -82; z <= 82; z += 9) {
-      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 4), lineMat);
-      dash.position.set(0, 0.15, z);
-      scene.add(dash);
-    }
-
-    const buildingMats = ['#d7c8ad','#b8c8bf','#d4d0c1','#b7b4a8','#c8bda9'].map(c => new THREE.MeshStandardMaterial({ color:c, roughness:0.9 }));
-    const blocks = [
-      [-15,-15,8,10,11],[-22,4,7,9,8],[-15,23,9,11,13],
-      [15,-28,8,12,15],[23,-7,10,9,10],[16,17,8,11,12],
-      [28,30,12,10,9],[-29,38,9,12,11],[34,-43,10,13,14]
-    ];
-    blocks.forEach(([x,z,w,d,h],i) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), buildingMats[i % buildingMats.length]);
-      b.position.set(x,h/2,z); b.castShadow = true; b.receiveShadow = true; scene.add(b);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(w+0.2,0.35,d+0.2), new THREE.MeshStandardMaterial({color:'#777a70'}));
-      roof.position.set(x,h+0.15,z); scene.add(roof);
-      for (let y=2.2; y<h-1; y+=2.8) for (let xx=-w/2+1.4; xx<w/2-0.5; xx+=2.8) {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.9,1.1,0.08), new THREE.MeshStandardMaterial({color:'#54777a',metalness:0.2,roughness:0.35}));
-        win.position.set(x+xx,y,z+d/2+0.05); scene.add(win);
+    let cityMapGroup = null;
+    let mapDisposed = false;
+    loadRangpurOSM(scene, setMapStatus).then(result => {
+      if (mapDisposed) {
+        scene.remove(result.group);
+        result.group.traverse(obj => {
+          if (obj.geometry) obj.geometry.dispose();
+          if (obj.material) (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach(m => m.dispose());
+        });
+        return;
+      }
+      cityMapGroup = result.group;
+      setMapStatus(`OpenStreetMap loaded · ${result.roadWays.toLocaleString()} road ways · ${result.buildingFootprints.toLocaleString()} buildings`);
+    }).catch(error => {
+      console.warn('Rangpur OpenStreetMap data could not be loaded.', error);
+      setMapStatus('Live map data unavailable — showing the local test scene.');
+      const fallbackRoad = new THREE.Mesh(
+        new THREE.BoxGeometry(14, 0.12, 500),
+        new THREE.MeshStandardMaterial({ color: '#414847', roughness: 0.95 })
+      );
+      fallbackRoad.position.y = 0.06;
+      scene.add(fallbackRoad);
+      const fallbackCross = new THREE.Mesh(
+        new THREE.BoxGeometry(500, 0.12, 12),
+        new THREE.MeshStandardMaterial({ color: '#414847', roughness: 0.95 })
+      );
+      fallbackCross.position.set(0, 0.06, -70);
+      scene.add(fallbackCross);
+      for (let i = 0; i < 18; i++) {
+        const h = 7 + (i % 4) * 2.5;
+        const building = new THREE.Mesh(
+          new THREE.BoxGeometry(12, h, 14),
+          new THREE.MeshStandardMaterial({ color: ['#c7b99f','#b8c8bd','#d4d0c1'][i % 3], roughness: 0.9 })
+        );
+        building.position.set((i % 2 ? 1 : -1) * (22 + (i % 5) * 14), h / 2, -35 - Math.floor(i / 2) * 30);
+        scene.add(building);
       }
     });
 
@@ -162,8 +170,8 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
         const speed = isSprinting ? 9.6 : 5.2;
         player.position.x += worldX * speed * dt;
         player.position.z += worldZ * speed * dt;
-        player.position.x = THREE.MathUtils.clamp(player.position.x,-5.2,5.2);
-        player.position.z = THREE.MathUtils.clamp(player.position.z,-86,86);
+        player.position.x = THREE.MathUtils.clamp(player.position.x,-7500,7500);
+        player.position.z = THREE.MathUtils.clamp(player.position.z,-7500,7500);
         player.rotation.y = Math.atan2(-worldX, -worldZ);
       }
 
@@ -202,6 +210,8 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
     };
     animate();
     return () => {
+      mapDisposed = true;
+      if (cityMapGroup) scene.remove(cityMapGroup);
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener('keydown',down);
@@ -223,6 +233,7 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
 }
 
 function App() {
+  const [mapStatus,setMapStatus] = useState('Preparing Rangpur city map…');
   const [quality,setQuality] = useState('medium');
   const [cameraMode,setCameraMode] = useState('third');
   const [running,setRunning] = useState(true);
@@ -301,8 +312,9 @@ function App() {
       </div>
       <div className="scene-frame">
         <div className="scene-label"><span className="live-dot"/> LIVE WORLD PREVIEW</div>
-        <World quality={quality} cameraMode={cameraMode} running={running} joystickRef={joystickRef} sprinting={sprinting}/>
-        <div className="scene-coords">RANGPUR, BANGLADESH <span>26.15° N · 89.18° E</span></div>
+        <World quality={quality} cameraMode={cameraMode} running={running} joystickRef={joystickRef} sprinting={sprinting} setMapStatus={setMapStatus}/>
+        <div className="map-status">{mapStatus}</div>
+        <div className="scene-coords">RANGPUR, BANGLADESH <span>OSM CITY DATA</span></div>
         <div className="mobile-controls" aria-label="Touch movement controls">
           <div className="joystick-pad" ref={padRef} onPointerDown={startJoystick} onPointerMove={moveJoystick} onPointerUp={stopJoystick} onPointerCancel={stopJoystick}>
             <span className="joystick-knob"/>
@@ -317,7 +329,7 @@ function App() {
       <div className="keyboard-hint">MOVE <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrow keys</span> <span>•</span> JUMP <kbd>SPACE</kbd> <span>•</span> RUN <kbd>SHIFT</kbd></div>
     </section>
     {showGuide && <section className="guide"><div><b>Keyboard controls</b><span>W A S D / Arrow keys to move • Space to jump • Hold Shift while moving to sprint. Drag the 3D view to rotate the camera; movement follows the camera direction.</span></div><div><b>Touch controls</b><span>On a phone, drag the joystick to move, tap RUN to toggle sprint, and swipe the 3D view to rotate the camera. Use landscape orientation.</span></div><div><b>Prototype map</b><span>This is still a temporary test blockout—not an accurate Rangpur city map. Verified roads, landmarks, vehicles and NPCs are planned next.</span></div></section>}
-    <footer><span>RANGPURIA © {new Date().getFullYear()}</span><span>BUILT FOR RANGPUR • BANGLADESH</span></footer>
+    <footer><span>RANGPURIA © {new Date().getFullYear()}</span><span>MAP DATA © OPENSTREETMAP CONTRIBUTORS · ODbL</span></footer>
     <div className="rotate-overlay"><div className="rotate-card"><span className="rotate-icon">↻</span><h2>Rotate your device</h2><p>RANGPURIA is designed to be played in landscape mode. Please turn your phone sideways.</p><button onClick={toggleFullscreen}>TRY FULL SCREEN</button></div></div>
   </main>;
 }
