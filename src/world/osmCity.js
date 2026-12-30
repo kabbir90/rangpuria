@@ -64,6 +64,66 @@ function addRoads(group, ways) {
   return ways.length;
 }
 
+
+function addSidewalksAndMarkings(group, roads) {
+  const sidewalkPositions = [], sidewalkIndices = [];
+  const markingPositions = [], markingIndices = [];
+  let sidewalkVertex = 0, markingVertex = 0;
+  const pushQuad = (positions, indices, base, a, b, c, d, y) => {
+    positions.push(a[0],y,a[1], b[0],y,b[1], c[0],y,c[1], d[0],y,d[1]);
+    indices.push(base,base+1,base+2,base,base+2,base+3);
+  };
+
+  for (const way of roads) {
+    const points = way.geometry || [];
+    const highway = way.tags?.highway || '';
+    const halfWidth = roadWidth(highway) * 0.5;
+    const major = ['primary','primary_link','secondary','secondary_link','tertiary','tertiary_link'].includes(highway);
+    for (let i=0;i<points.length-1;i++) {
+      const a=project(points[i].lat,points[i].lon), b=project(points[i+1].lat,points[i+1].lon);
+      const dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz);
+      if (length<8 || length>1200) continue;
+      const nx=-dz/length, nz=dx/length;
+      for (const side of [-1,1]) {
+        const innerA=[a[0]+nx*halfWidth*side,a[1]+nz*halfWidth*side];
+        const innerB=[b[0]+nx*halfWidth*side,b[1]+nz*halfWidth*side];
+        const outerA=[a[0]+nx*(halfWidth+2.2)*side,a[1]+nz*(halfWidth+2.2)*side];
+        const outerB=[b[0]+nx*(halfWidth+2.2)*side,b[1]+nz*(halfWidth+2.2)*side];
+        pushQuad(sidewalkPositions,sidewalkIndices,sidewalkVertex,innerA,innerB,outerB,outerA,0.055);
+        sidewalkVertex+=4;
+      }
+      if (major) {
+        const dashLength=5.5, gap=5.5;
+        for(let distance=length*0.12;distance<length*0.88;distance+=dashLength+gap) {
+          const end=Math.min(distance+dashLength,length*0.88);
+          const t1=distance/length,t2=end/length;
+          const halfMark=0.11;
+          const p1=[a[0]+dx*t1,a[1]+dz*t1], p2=[a[0]+dx*t2,a[1]+dz*t2];
+          const left1=[p1[0]+nx*halfMark,p1[1]+nz*halfMark], right1=[p1[0]-nx*halfMark,p1[1]-nz*halfMark];
+          const left2=[p2[0]+nx*halfMark,p2[1]+nz*halfMark], right2=[p2[0]-nx*halfMark,p2[1]-nz*halfMark];
+          pushQuad(markingPositions,markingIndices,markingVertex,left1,left2,right2,right1,0.061);
+          markingVertex+=4;
+        }
+      }
+    }
+  }
+  if(sidewalkPositions.length) {
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(sidewalkPositions,3));
+    geometry.setIndex(sidewalkIndices); geometry.computeVertexNormals();
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:'#aaa99d',roughness:1,side:THREE.DoubleSide}));
+    mesh.receiveShadow=true; group.add(mesh);
+  }
+  if(markingPositions.length) {
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(markingPositions,3));
+    geometry.setIndex(markingIndices); geometry.computeVertexNormals();
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:'#e9dfb5',roughness:0.9,side:THREE.DoubleSide}));
+    group.add(mesh);
+  }
+  return { sidewalkSegments: sidewalkVertex/4, roadMarkingDashes: markingVertex/4 };
+}
+
 function addBuildings(group, ways, anchor = { x: 0, z: 0 }, limit = 3200) {
   const palette = ['#c7b99f','#d4c9b4','#b8c8bd','#c6c5b9','#d9d0bd','#aaa99e','#c8b4a2'];
   let added = 0;
@@ -365,6 +425,7 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   }
 
   const roadCount = addRoads(group, roads);
+  const roadDetails = addSidewalksAndMarkings(group, roads);
   const buildingCount = addBuildings(group, buildings, spawn || { x: 0, z: 0 });
   const waterCount = addWater(group, water);
   const greenSpaceCount = addGreenSpaces(group, greenSpaces);
@@ -375,6 +436,8 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   return {
     group,
     roadWays: roadCount,
+    sidewalkSegments: roadDetails.sidewalkSegments,
+    roadMarkingDashes: roadDetails.roadMarkingDashes,
     buildingFootprints: buildingCount,
     waterFeatures: waterCount,
     greenSpaces: greenSpaceCount,
