@@ -64,7 +64,7 @@ function addRoads(group, ways) {
   return ways.length;
 }
 
-function addBuildings(group, ways, limit = 2200) {
+function addBuildings(group, ways, anchor = { x: 0, z: 0 }, limit = 3200) {
   const palette = ['#c7b99f','#d4c9b4','#b8c8bd','#c6c5b9','#d9d0bd','#aaa99e','#c8b4a2'];
   let added = 0;
   // Overpass does not guarantee geographic ordering. Build the nearest
@@ -80,7 +80,7 @@ function addBuildings(group, ways, limit = 2200) {
         x += projected[0]; z += projected[1];
       }
       x /= pts.length; z /= pts.length;
-      return x * x + z * z;
+      return (x - anchor.x) ** 2 + (z - anchor.z) ** 2;
     };
     return center(a) - center(b);
   });
@@ -88,6 +88,12 @@ function addBuildings(group, ways, limit = 2200) {
     if (added >= limit) break;
     const coords = way.geometry || [];
     if (coords.length < 4) continue;
+    const projected = coords.map(point => project(point.lat, point.lon));
+    const xs = projected.map(point => point[0]);
+    const zs = projected.map(point => point[1]);
+    const spanX = Math.max(...xs) - Math.min(...xs);
+    const spanZ = Math.max(...zs) - Math.min(...zs);
+    if (spanX > 180 || spanZ > 180) continue;
     const shape = new THREE.Shape();
     let valid = true;
     coords.forEach((point, index) => {
@@ -100,9 +106,10 @@ function addBuildings(group, ways, limit = 2200) {
     const [firstX, firstZ] = project(coords[0].lat, coords[0].lon);
     const [lastX, lastZ] = project(coords[coords.length - 1].lat, coords[coords.length - 1].lon);
     if (Math.hypot(firstX - lastX, firstZ - lastZ) > 1) shape.lineTo(firstX, -firstZ);
+    shape.closePath();
     const levels = Number.parseFloat(way.tags?.['building:levels']);
     const taggedHeight = Number.parseFloat(String(way.tags?.height || '').replace('m',''));
-    const height = THREE.MathUtils.clamp(Number.isFinite(taggedHeight) ? taggedHeight : (Number.isFinite(levels) ? levels * 3 : 4.5), 3, 28);
+    const height = THREE.MathUtils.clamp(Number.isFinite(taggedHeight) ? taggedHeight : (Number.isFinite(levels) ? levels * 3 : 6), 3, 36);
     try {
       const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false, curveSegments: 1 });
       geometry.rotateX(-Math.PI / 2);
@@ -175,11 +182,6 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   onStatus(`Building city geometry: ${roads.length.toLocaleString()} roads and ${buildings.length.toLocaleString()} building footprints…`);
   const group = new THREE.Group();
   group.name = 'Rangpur OpenStreetMap data';
-  const roadCount = addRoads(group, roads);
-  const buildingCount = addBuildings(group, buildings);
-  const waterCount = addWater(group, water);
-  scene.add(group);
-
   let spawn = null;
   let nearestDistance = Infinity;
   for (const way of roads) {
@@ -192,6 +194,11 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
       }
     }
   }
+
+  const roadCount = addRoads(group, roads);
+  const buildingCount = addBuildings(group, buildings, spawn || { x: 0, z: 0 });
+  const waterCount = addWater(group, water);
+  scene.add(group);
 
   return {
     group,
