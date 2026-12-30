@@ -47,7 +47,7 @@ function addRoads(group, ways) {
         b[0] + nx, 0.035, b[1] + nz,
         b[0] - nx, 0.035, b[1] - nz
       );
-      // Reverse winding so the road surface normals face upward in Three.js.\n      indices.push(vertex, vertex + 2, vertex + 1, vertex + 2, vertex + 3, vertex + 1);
+      // Face road triangles upward so the road surface renders from above.\n      indices.push(vertex, vertex + 2, vertex + 1, vertex + 2, vertex + 3, vertex + 1);
       vertex += 4;
     }
   }
