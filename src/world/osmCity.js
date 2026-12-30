@@ -17,13 +17,13 @@ function project(lat, lon) {
 }
 
 function roadWidth(highway = '') {
-  if (['motorway','trunk'].includes(highway)) return 13;
-  if (['primary','primary_link'].includes(highway)) return 10;
-  if (['secondary','secondary_link'].includes(highway)) return 8;
-  if (['tertiary','tertiary_link'].includes(highway)) return 6;
-  if (['residential','unclassified','living_street'].includes(highway)) return 4.2;
-  if (['service','track'].includes(highway)) return 3;
-  return 1.8;
+  if (['motorway','trunk'].includes(highway)) return 18;
+  if (['primary','primary_link'].includes(highway)) return 14;
+  if (['secondary','secondary_link'].includes(highway)) return 11;
+  if (['tertiary','tertiary_link'].includes(highway)) return 8.5;
+  if (['residential','unclassified','living_street'].includes(highway)) return 6;
+  if (['service','track'].includes(highway)) return 4.5;
+  return 2.8;
 }
 
 function addRoads(group, ways) {
@@ -88,7 +88,7 @@ function addBuildings(group, ways, limit = 2200) {
     try {
       const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false, curveSegments: 1 });
       geometry.rotateX(-Math.PI / 2);
-      const material = new THREE.MeshStandardMaterial({ color: palette[added % palette.length], roughness: 0.92 });
+      const material = new THREE.MeshStandardMaterial({ color: palette[added % palette.length], roughness: 0.92, side: THREE.DoubleSide });
       const building = new THREE.Mesh(geometry, material);
       building.castShadow = false;
       building.receiveShadow = true;
