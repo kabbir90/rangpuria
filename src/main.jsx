@@ -60,7 +60,7 @@ function World({ quality, cameraMode, running, joystickRef, sprinting, setMapSta
       if (result.spawn && player) {
         player.position.set(result.spawn.x, 0, result.spawn.z);
       }
-      setMapStatus(`OSM city loaded · ${result.roadWays.toLocaleString()} roads · ${result.buildingFootprints.toLocaleString()} buildings · ${result.landmarks || 0} landmark markers`);
+      setMapStatus(`Rangpur map · ${result.roadWays.toLocaleString()} roads · ${result.buildingFootprints.toLocaleString()} buildings · ${result.trees || 0} trees · ${result.streetLights || 0} lights · ${result.greenSpaces || 0} green areas · ${result.landmarks || 0} landmarks`);
     }).catch(error => {
       console.warn('Rangpur OpenStreetMap data could not be loaded.', error);
       setMapStatus('Live map data unavailable — showing the local test scene.');
