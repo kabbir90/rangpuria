@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const RANGPUR_MAP_ORIGIN = { lat: 25.75, lon: 89.25 };
+export const RANGPUR_MAP_ORIGIN = { lat: 25.757, lon: 89.2415 }; // Rangpur city centre
 
 // Approximate city-scale extraction window. The boundary will be tightened when
 // a verified Rangpur City Corporation polygon is added to the data package.
@@ -47,7 +47,7 @@ function addRoads(group, ways) {
         b[0] + nx, 0.035, b[1] + nz,
         b[0] - nx, 0.035, b[1] - nz
       );
-      indices.push(vertex, vertex + 1, vertex + 2, vertex + 2, vertex + 1, vertex + 3);
+      // Reverse winding so the road surface normals face upward in Three.js.\n      indices.push(vertex, vertex + 2, vertex + 1, vertex + 2, vertex + 3, vertex + 1);
       vertex += 4;
     }
   }
@@ -56,7 +56,7 @@ function addRoads(group, ways) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#555b5b', roughness: 0.98 }));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#555b5b', roughness: 0.98, side: THREE.DoubleSide }));
   mesh.receiveShadow = true;
   mesh.frustumCulled = true;
   group.add(mesh);
