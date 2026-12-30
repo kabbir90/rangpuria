@@ -47,7 +47,8 @@ function addRoads(group, ways) {
         b[0] + nx, 0.035, b[1] + nz,
         b[0] - nx, 0.035, b[1] - nz
       );
-      // Face road triangles upward so the road surface renders from above.\n      indices.push(vertex, vertex + 2, vertex + 1, vertex + 2, vertex + 3, vertex + 1);
+      // Face road triangles upward so the road surface renders from above.
+      indices.push(vertex, vertex + 2, vertex + 1, vertex + 2, vertex + 3, vertex + 1);
       vertex += 4;
     }
   }
@@ -162,11 +163,25 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   const waterCount = addWater(group, water);
   scene.add(group);
 
+  let spawn = null;
+  let nearestDistance = Infinity;
+  for (const way of roads) {
+    for (const point of (way.geometry || [])) {
+      const [x, z] = project(point.lat, point.lon);
+      const distance = x * x + z * z;
+      if (Number.isFinite(distance) && distance < nearestDistance) {
+        nearestDistance = distance;
+        spawn = { x, z, lat: point.lat, lon: point.lon };
+      }
+    }
+  }
+
   return {
     group,
     roadWays: roadCount,
     buildingFootprints: buildingCount,
     waterFeatures: waterCount,
+    spawn,
     source: '© OpenStreetMap contributors',
     note: 'City-scale bounding-box extract; not yet clipped to the verified City Corporation boundary.'
   };
