@@ -211,7 +211,6 @@ function World({ quality, cameraMode, running, joystickRef, sprinting, setMapSta
     animate();
     return () => {
       mapDisposed = true;
-      if (cityMapGroup) scene.remove(cityMapGroup);
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener('keydown',down);
@@ -329,7 +328,7 @@ function App() {
       <div className="keyboard-hint">MOVE <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrow keys</span> <span>•</span> JUMP <kbd>SPACE</kbd> <span>•</span> RUN <kbd>SHIFT</kbd></div>
     </section>
     {showGuide && <section className="guide"><div><b>Keyboard controls</b><span>W A S D / Arrow keys to move • Space to jump • Hold Shift while moving to sprint. Drag the 3D view to rotate the camera; movement follows the camera direction.</span></div><div><b>Touch controls</b><span>On a phone, drag the joystick to move, tap RUN to toggle sprint, and swipe the 3D view to rotate the camera. Use landscape orientation.</span></div><div><b>Prototype map</b><span>This is still a temporary test blockout—not an accurate Rangpur city map. Verified roads, landmarks, vehicles and NPCs are planned next.</span></div></section>}
-    <footer><span>RANGPURIA © {new Date().getFullYear()}</span><span>MAP DATA © OPENSTREETMAP CONTRIBUTORS · ODbL</span></footer>
+    <footer><span>RANGPURIA © {new Date().getFullYear()}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Map data © OpenStreetMap contributors · ODbL</a></footer>
     <div className="rotate-overlay"><div className="rotate-card"><span className="rotate-icon">↻</span><h2>Rotate your device</h2><p>RANGPURIA is designed to be played in landscape mode. Please turn your phone sideways.</p><button onClick={toggleFullscreen}>TRY FULL SCREEN</button></div></div>
   </main>;
 }
