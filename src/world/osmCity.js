@@ -127,6 +127,9 @@ function addSidewalksAndMarkings(group, roads) {
 function addBuildings(group, ways, anchor = { x: 0, z: 0 }, limit = 3200) {
   const palette = ['#c7b99f','#d4c9b4','#b8c8bd','#c6c5b9','#d9d0bd','#aaa99e','#c8b4a2'];
   let added = 0;
+  const windowTransforms = [];
+  const windowGeometry = new THREE.BoxGeometry(1.35, 1.05, 0.12);
+  const windowMaterial = new THREE.MeshStandardMaterial({ color: '#416b78', roughness: 0.32, metalness: 0.18, emissive: '#132b32', emissiveIntensity: 0.18 });
   // Overpass does not guarantee geographic ordering. Build the nearest
   // footprints first so the playable spawn area is populated, not just the
   // first 2,200 ways returned by the server.
@@ -179,10 +182,45 @@ function addBuildings(group, ways, anchor = { x: 0, z: 0 }, limit = 3200) {
       building.receiveShadow = true;
       group.add(building);
       added++;
+
+      // Add restrained facade windows to nearby buildings using one instanced draw.
+      if (windowTransforms.length < 12000 && added <= 1400) {
+        const floors = Math.max(1, Math.min(8, Math.floor(height / 3) - 1));
+        for (let edge = 0; edge < projected.length && windowTransforms.length < 12000; edge++) {
+          const p1 = projected[edge], p2 = projected[(edge + 1) % projected.length];
+          const dx = p2[0] - p1[0], dz = p2[1] - p1[1];
+          const length = Math.hypot(dx, dz);
+          if (length < 7) continue;
+          const columns = Math.max(1, Math.min(4, Math.floor(length / 5.5)));
+          const angle = -Math.atan2(dz, dx);
+          for (let floor = 0; floor < floors && windowTransforms.length < 12000; floor++) {
+            for (let col = 0; col < columns && windowTransforms.length < 12000; col++) {
+              const t = (col + 0.5) / columns;
+              const x = p1[0] + dx * t;
+              const z = p1[1] + dz * t;
+              const y = 1.9 + floor * 3;
+              const matrix = new THREE.Matrix4().compose(
+                new THREE.Vector3(x, y, z),
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(0, angle, 0)),
+                new THREE.Vector3(1, 1, 1)
+              );
+              windowTransforms.push(matrix);
+            }
+          }
+        }
+      }
     } catch {
       // Ignore malformed or self-intersecting footprints; keep the rest of the city.
     }
   }
+  if (windowTransforms.length) {
+    const windows = new THREE.InstancedMesh(windowGeometry, windowMaterial, windowTransforms.length);
+    windowTransforms.forEach((matrix, index) => windows.setMatrixAt(index, matrix));
+    windows.instanceMatrix.needsUpdate = true;
+    windows.castShadow = false;
+    group.add(windows);
+  }
+  group.userData.buildingWindows = windowTransforms.length;
   return added;
 }
 
@@ -439,6 +477,7 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
     sidewalkSegments: roadDetails.sidewalkSegments,
     roadMarkingDashes: roadDetails.roadMarkingDashes,
     buildingFootprints: buildingCount,
+    buildingWindows: group.userData.buildingWindows || 0,
     waterFeatures: waterCount,
     greenSpaces: greenSpaceCount,
     trees: streetDetails.trees,
