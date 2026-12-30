@@ -41,6 +41,7 @@ function World({ quality, cameraMode, running, joystickRef, sprinting, setMapSta
 
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(18000, 18000), new THREE.MeshStandardMaterial({ color: '#778c78', roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.12;
     ground.receiveShadow = true;
     scene.add(ground);
 
@@ -116,7 +117,7 @@ function World({ quality, cameraMode, running, joystickRef, sprinting, setMapSta
     let lastPointerX = 0;
     let lastPointerY = 0;
     let cameraYaw = 0;
-    let cameraPitch = 0.38;
+    let cameraPitch = 0.56;
     const onLookStart = e => {
       if (e.button !== undefined && e.button !== 0) return;
       activePointer = e.pointerId;
@@ -198,7 +199,7 @@ function World({ quality, cameraMode, running, joystickRef, sprinting, setMapSta
         );
         camera.lookAt(lookTarget);
       } else {
-        const distance = 8;
+        const distance = 11;
         const horizontal = Math.cos(cameraPitch) * distance;
         desiredCamera.set(
           player.position.x + Math.sin(cameraYaw) * horizontal,
