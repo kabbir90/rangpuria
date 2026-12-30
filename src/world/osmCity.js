@@ -17,10 +17,10 @@ function project(lat, lon) {
 }
 
 function roadWidth(highway = '') {
-  if (['motorway','trunk'].includes(highway)) return 18;
-  if (['primary','primary_link'].includes(highway)) return 14;
-  if (['secondary','secondary_link'].includes(highway)) return 11;
-  if (['tertiary','tertiary_link'].includes(highway)) return 8.5;
+  if (['motorway','trunk'].includes(highway)) return 12;
+  if (['primary','primary_link'].includes(highway)) return 9;
+  if (['secondary','secondary_link'].includes(highway)) return 8;
+  if (['tertiary','tertiary_link'].includes(highway)) return 7;
   if (['residential','unclassified','living_street'].includes(highway)) return 6;
   if (['service','track'].includes(highway)) return 4.5;
   return 2.8;
@@ -67,7 +67,24 @@ function addRoads(group, ways) {
 function addBuildings(group, ways, limit = 2200) {
   const palette = ['#c7b99f','#d4c9b4','#b8c8bd','#c6c5b9','#d9d0bd','#aaa99e','#c8b4a2'];
   let added = 0;
-  for (const way of ways) {
+  // Overpass does not guarantee geographic ordering. Build the nearest
+  // footprints first so the playable spawn area is populated, not just the
+  // first 2,200 ways returned by the server.
+  const nearbyWays = [...ways].sort((a, b) => {
+    const center = way => {
+      const pts = way.geometry || [];
+      if (!pts.length) return Infinity;
+      let x = 0, z = 0;
+      for (const p of pts) {
+        const projected = project(p.lat, p.lon);
+        x += projected[0]; z += projected[1];
+      }
+      x /= pts.length; z /= pts.length;
+      return x * x + z * z;
+    };
+    return center(a) - center(b);
+  });
+  for (const way of nearbyWays) {
     if (added >= limit) break;
     const coords = way.geometry || [];
     if (coords.length < 4) continue;
