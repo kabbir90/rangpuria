@@ -27,6 +27,7 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.domElement.style.touchAction = 'none';
     host.appendChild(renderer.domElement);
 
     const hemi = new THREE.HemisphereLight(0xe3fff6, 0x596b62, 2.0);
@@ -82,15 +83,50 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
     player.position.set(0,0,7); scene.add(player);
 
     const keys = new Set();
-    const validKeys = ['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','shift'];
+    const validKeys = ['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','shift',' '];
+    let jumpVelocity = 0;
+    let grounded = true;
     const down = e => {
       const key = e.key.toLowerCase();
-      if (validKeys.includes(key)) { keys.add(key); if (key.startsWith('arrow')) e.preventDefault(); }
+      if (validKeys.includes(key)) {
+        if (key.startsWith('arrow') || key === ' ') e.preventDefault();
+        if (key === ' ' && !e.repeat && grounded) { jumpVelocity = 7.2; grounded = false; }
+        keys.add(key);
+      }
     };
     const up = e => keys.delete(e.key.toLowerCase());
+    const clearKeys = () => keys.clear();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    window.addEventListener('blur', () => keys.clear());
+    window.addEventListener('blur', clearKeys);
+
+    // Drag the scene to orbit the camera. Movement is calculated relative to this camera heading.
+    let activePointer = null;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    let cameraYaw = 0;
+    let cameraPitch = 0.38;
+    const onLookStart = e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      activePointer = e.pointerId;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      renderer.domElement.setPointerCapture?.(e.pointerId);
+    };
+    const onLookMove = e => {
+      if (activePointer !== e.pointerId) return;
+      const dx = e.clientX - lastPointerX;
+      const dy = e.clientY - lastPointerY;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      cameraYaw -= dx * 0.006;
+      cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.004, 0.08, 0.95);
+    };
+    const onLookEnd = e => { if (activePointer === e.pointerId) activePointer = null; };
+    renderer.domElement.addEventListener('pointerdown', onLookStart);
+    renderer.domElement.addEventListener('pointermove', onLookMove);
+    renderer.domElement.addEventListener('pointerup', onLookEnd);
+    renderer.domElement.addEventListener('pointercancel', onLookEnd);
 
     const desiredCamera = new THREE.Vector3();
     const lookTarget = new THREE.Vector3();
@@ -107,47 +143,59 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
     const animate = () => {
       raf = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
-      let x = 0, z = 0;
-      if (keys.has('a') || keys.has('arrowleft')) x -= 1;
-      if (keys.has('d') || keys.has('arrowright')) x += 1;
-      if (keys.has('w') || keys.has('arrowup')) z -= 1;
-      if (keys.has('s') || keys.has('arrowdown')) z += 1;
+      let localX = 0, localZ = 0;
+      if (keys.has('a') || keys.has('arrowleft')) localX -= 1;
+      if (keys.has('d') || keys.has('arrowright')) localX += 1;
+      if (keys.has('w') || keys.has('arrowup')) localZ -= 1;
+      if (keys.has('s') || keys.has('arrowdown')) localZ += 1;
       const touch = joystickRef.current || { x: 0, y: 0 };
-      x += touch.x || 0;
-      z += touch.y || 0;
-      const length = Math.hypot(x,z);
-      if (length > 1) { x /= length; z /= length; }
-      const moving = runRef.current && length > 0.08;
+      localX += touch.x || 0;
+      localZ += touch.y || 0;
+      const inputLength = Math.hypot(localX,localZ);
+      if (inputLength > 1) { localX /= inputLength; localZ /= inputLength; }
+      const moving = runRef.current && inputLength > 0.08;
       if (moving) {
-        const speed = (sprintRef.current || keys.has('shift')) ? 9.2 : 5.2;
-        player.position.x += x * speed * dt;
-        player.position.z += z * speed * dt;
+        // Convert local input into world direction using camera yaw.
+        const worldX = localX * Math.cos(cameraYaw) - localZ * Math.sin(cameraYaw);
+        const worldZ = -localX * Math.sin(cameraYaw) - localZ * Math.cos(cameraYaw);
+        const isSprinting = sprintRef.current || keys.has('shift');
+        const speed = isSprinting ? 9.6 : 5.2;
+        player.position.x += worldX * speed * dt;
+        player.position.z += worldZ * speed * dt;
         player.position.x = THREE.MathUtils.clamp(player.position.x,-5.2,5.2);
         player.position.z = THREE.MathUtils.clamp(player.position.z,-86,86);
-        player.rotation.y = Math.atan2(-x, -z);
+        player.rotation.y = Math.atan2(-worldX, -worldZ);
+      }
+
+      if (!grounded || jumpVelocity > 0) {
+        player.position.y += jumpVelocity * dt;
+        jumpVelocity -= 18 * dt;
+        if (player.position.y <= 0) {
+          player.position.y = 0;
+          jumpVelocity = 0;
+          grounded = true;
+        }
       }
 
       if (modeRef.current === 'first') {
-        desiredCamera.set(
-          player.position.x + Math.sin(player.rotation.y) * 0.08,
-          player.position.y + 1.72,
-          player.position.z + Math.cos(player.rotation.y) * 0.08
-        );
-        camera.position.lerp(desiredCamera, 0.22);
+        desiredCamera.set(player.position.x, player.position.y + 1.72, player.position.z);
+        camera.position.lerp(desiredCamera, 0.28);
         lookTarget.set(
-          player.position.x - Math.sin(player.rotation.y) * 8,
-          player.position.y + 1.68,
-          player.position.z - Math.cos(player.rotation.y) * 8
+          camera.position.x - Math.sin(cameraYaw) * 12,
+          camera.position.y - Math.sin(cameraPitch) * 12,
+          camera.position.z - Math.cos(cameraYaw) * 12
         );
         camera.lookAt(lookTarget);
       } else {
+        const distance = 8;
+        const horizontal = Math.cos(cameraPitch) * distance;
         desiredCamera.set(
-          player.position.x + Math.sin(player.rotation.y) * 8,
-          player.position.y + 5.2,
-          player.position.z + Math.cos(player.rotation.y) * 8
+          player.position.x + Math.sin(cameraYaw) * horizontal,
+          player.position.y + 1.2 + Math.sin(cameraPitch) * distance,
+          player.position.z + Math.cos(cameraYaw) * horizontal
         );
         camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, dt));
-        lookTarget.set(player.position.x, 1.2, player.position.z);
+        lookTarget.set(player.position.x, player.position.y + 1.2, player.position.z);
         camera.lookAt(lookTarget);
       }
       renderer.render(scene,camera);
@@ -158,6 +206,11 @@ function World({ quality, cameraMode, running, joystickRef, sprinting }) {
       observer.disconnect();
       window.removeEventListener('keydown',down);
       window.removeEventListener('keyup',up);
+      window.removeEventListener('blur',clearKeys);
+      renderer.domElement.removeEventListener('pointerdown',onLookStart);
+      renderer.domElement.removeEventListener('pointermove',onLookMove);
+      renderer.domElement.removeEventListener('pointerup',onLookEnd);
+      renderer.domElement.removeEventListener('pointercancel',onLookEnd);
       renderer.dispose();
       scene.traverse(obj => {
         if (obj.geometry) obj.geometry.dispose();
@@ -175,9 +228,30 @@ function App() {
   const [running,setRunning] = useState(true);
   const [sprinting,setSprinting] = useState(false);
   const [showGuide,setShowGuide] = useState(true);
+  const [isFullscreen,setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const joystickRef = useRef({x:0,y:0});
   const padRef = useRef(null);
   const pointerRef = useRef(null);
+
+  useEffect(() => {
+    const update = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+        try { await screen.orientation?.lock?.('landscape'); } catch {}
+      } else {
+        await document.exitFullscreen?.();
+        screen.orientation?.unlock?.();
+      }
+    } catch (error) {
+      console.warn('Fullscreen is not available in this browser.', error);
+    }
+  };
 
   const updateJoystick = (event) => {
     const rect = padRef.current?.getBoundingClientRect();
@@ -210,7 +284,10 @@ function App() {
   return <main className="shell">
     <header className="topbar">
       <a className="brand" href="#" aria-label="RANGPURIA home"><span className="brand-mark">R</span><span>RANGPURIA<small>RANGPUR CITY • OPEN WORLD</small></span></a>
-      <div className="status"><i /> PROTOTYPE BUILD <span>v0.2</span></div>
+      <div className="header-actions">
+        <div className="status"><i /> PROTOTYPE BUILD <span>v0.3</span></div>
+        <button className="fullscreen-button" onClick={toggleFullscreen}>{isFullscreen?'EXIT FULL SCREEN':'FULL SCREEN'} <span>⛶</span></button>
+      </div>
     </header>
     <section className="hero">
       <div className="hero-copy">
@@ -230,17 +307,18 @@ function App() {
           <div className="joystick-pad" ref={padRef} onPointerDown={startJoystick} onPointerMove={moveJoystick} onPointerUp={stopJoystick} onPointerCancel={stopJoystick}>
             <span className="joystick-knob"/>
           </div>
-          <button className={sprinting?'sprint-button active':''} onPointerDown={e=>e.preventDefault()} onClick={()=>setSprinting(v=>!v)}>{sprinting?'RUN ON':'RUN'}</button>
+          <button className={sprinting?'sprint-button active':''} onClick={()=>setSprinting(v=>!v)}>{sprinting?'RUN ON':'RUN'}</button>
         </div>
       </div>
     </section>
     <section className="toolbar">
       <div className="control-group"><label>CAMERA</label><div className="segmented"><button className={cameraMode==='third'?'active':''} onClick={()=>setCameraMode('third')}>Third person</button><button className={cameraMode==='first'?'active':''} onClick={()=>setCameraMode('first')}>First person</button></div></div>
       <div className="control-group"><label>GRAPHICS</label><select value={quality} onChange={e=>setQuality(e.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
-      <div className="keyboard-hint">MOVE <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrow keys</span></div>
+      <div className="keyboard-hint">MOVE <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrow keys</span> <span>•</span> JUMP <kbd>SPACE</kbd> <span>•</span> RUN <kbd>SHIFT</kbd></div>
     </section>
-    {showGuide && <section className="guide"><div><b>Keyboard controls</b><span>Use W A S D or arrow keys to move. Hold Shift to run faster.</span></div><div><b>Touch controls</b><span>On a phone, drag the virtual joystick to move and tap RUN to toggle faster movement.</span></div><div><b>Prototype map</b><span>This is still a temporary test blockout—not an accurate Rangpur city map. Verified roads, landmarks, vehicles and NPCs are planned next.</span></div></section>}
+    {showGuide && <section className="guide"><div><b>Keyboard controls</b><span>W A S D / Arrow keys to move • Space to jump • Hold Shift while moving to sprint. Drag the 3D view to rotate the camera; movement follows the camera direction.</span></div><div><b>Touch controls</b><span>On a phone, drag the joystick to move, tap RUN to toggle sprint, and swipe the 3D view to rotate the camera. Use landscape orientation.</span></div><div><b>Prototype map</b><span>This is still a temporary test blockout—not an accurate Rangpur city map. Verified roads, landmarks, vehicles and NPCs are planned next.</span></div></section>}
     <footer><span>RANGPURIA © {new Date().getFullYear()}</span><span>BUILT FOR RANGPUR • BANGLADESH</span></footer>
+    <div className="rotate-overlay"><div className="rotate-card"><span className="rotate-icon">↻</span><h2>Rotate your device</h2><p>RANGPURIA is designed to be played in landscape mode. Please turn your phone sideways.</p><button onClick={toggleFullscreen}>TRY FULL SCREEN</button></div></div>
   </main>;
 }
 
