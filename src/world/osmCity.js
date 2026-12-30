@@ -153,6 +153,96 @@ function addWater(group, ways) {
 }
 
 
+
+function addGreenSpaces(group, ways) {
+  const material = new THREE.MeshStandardMaterial({ color: '#547d59', roughness: 1, side: THREE.DoubleSide });
+  let count = 0;
+  for (const way of ways) {
+    const coords = way.geometry || [];
+    if (coords.length < 4) continue;
+    const shape = new THREE.Shape();
+    coords.forEach((point, i) => {
+      const [x, z] = project(point.lat, point.lon);
+      if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z);
+    });
+    shape.closePath();
+    try {
+      const geometry = new THREE.ShapeGeometry(shape);
+      geometry.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.y = 0.012;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      count++;
+    } catch {}
+  }
+  return count;
+}
+
+function addStreetDetails(group, roads, anchor = { x: 0, z: 0 }) {
+  const treeTrunk = new THREE.CylinderGeometry(0.22, 0.32, 2.5, 7);
+  const treeCrown = new THREE.IcosahedronGeometry(1.55, 1);
+  const trunkMaterial = new THREE.MeshStandardMaterial({ color: '#70543b', roughness: 1 });
+  const crownMaterial = new THREE.MeshStandardMaterial({ color: '#397d51', roughness: 1 });
+  const lampPole = new THREE.CylinderGeometry(0.075, 0.11, 5.2, 6);
+  const lampMaterial = new THREE.MeshStandardMaterial({ color: '#344a48', metalness: 0.55, roughness: 0.6 });
+  const lampHead = new THREE.BoxGeometry(0.55, 0.16, 0.28);
+  const lampHeadMaterial = new THREE.MeshStandardMaterial({ color: '#f5e7b5', emissive: '#d9c98e', emissiveIntensity: 0.25 });
+  const treePositions = [];
+  const lampPositions = [];
+  const maxRadiusSq = 1800 * 1800;
+  for (const way of roads) {
+    const points = way.geometry || [];
+    const highway = way.tags?.highway || '';
+    const width = roadWidth(highway);
+    const isMajor = ['primary','primary_link','secondary','secondary_link','tertiary','tertiary_link'].includes(highway);
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = project(points[i].lat, points[i].lon);
+      const b = project(points[i + 1].lat, points[i + 1].lon);
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const length = Math.hypot(dx, dz);
+      if (length < 35) continue;
+      const nx = -dz / length, nz = dx / length;
+      const step = isMajor ? 115 : 155;
+      for (let distance = 48; distance < length; distance += step) {
+        const t = distance / length;
+        const x = a[0] + dx * t, z = a[1] + dz * t;
+        const side = (Math.floor((x + z) / 37) % 2) ? 1 : -1;
+        const offset = width * 0.5 + 7.5;
+        const tx = x + nx * offset * side, tz = z + nz * offset * side;
+        if ((tx-anchor.x)**2 + (tz-anchor.z)**2 < maxRadiusSq && treePositions.length < 1800) treePositions.push([tx, tz]);
+        if (isMajor && (x-anchor.x)**2 + (z-anchor.z)**2 < maxRadiusSq && lampPositions.length < 900) {
+          lampPositions.push([x + nx * (width * 0.5 + 2.2) * side, z + nz * (width * 0.5 + 2.2) * side]);
+        }
+      }
+    }
+    if (treePositions.length >= 1800 && lampPositions.length >= 900) break;
+  }
+  if (treePositions.length) {
+    const trunks = new THREE.InstancedMesh(treeTrunk, trunkMaterial, treePositions.length);
+    const crowns = new THREE.InstancedMesh(treeCrown, crownMaterial, treePositions.length);
+    const dummy = new THREE.Object3D();
+    treePositions.forEach(([x,z], i) => {
+      dummy.position.set(x, 1.25, z); dummy.scale.set(1,1,1); dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, 3.2, z); dummy.scale.set(1.15,1.35,1.15); dummy.updateMatrix(); crowns.setMatrixAt(i, dummy.matrix);
+    });
+    trunks.instanceMatrix.needsUpdate = true; crowns.instanceMatrix.needsUpdate = true;
+    group.add(trunks, crowns);
+  }
+  if (lampPositions.length) {
+    const poles = new THREE.InstancedMesh(lampPole, lampMaterial, lampPositions.length);
+    const heads = new THREE.InstancedMesh(lampHead, lampHeadMaterial, lampPositions.length);
+    const dummy = new THREE.Object3D();
+    lampPositions.forEach(([x,z], i) => {
+      dummy.position.set(x, 2.6, z); dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, 5.2, z); dummy.updateMatrix(); heads.setMatrixAt(i, dummy.matrix);
+    });
+    poles.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true;
+    group.add(poles, heads);
+  }
+  return { trees: treePositions.length, streetLights: lampPositions.length };
+}
+
 const LANDMARK_PATTERN = /rangpur|tajhat|jahaj company|shapla|payra|carmichael|begum rokeya|rokeya|town hall|zoo|chikli|ghaghat|collectorate|surabhi|medical college/i;
 
 function elementCenter(element) {
@@ -231,7 +321,7 @@ function addLandmarks(group, elements) {
 }
 
 async function fetchOverpass() {
-  const query = `[out:json][timeout:60];(way["highway"](${BBOX});way["building"](${BBOX});way["natural"="water"](${BBOX});way["waterway"="riverbank"](${BBOX});nwr["name"~"Rangpur|Tajhat|Jahaj Company|Shapla|Payra|Carmichael|Begum Rokeya|Town Hall|Zoo|Chikli|Ghaghat|Collectorate|Surabhi|Medical College",i](${BBOX}););out center geom;`;
+  const query = `[out:json][timeout:60];(way["highway"](${BBOX});way["building"](${BBOX});way["natural"="water"](${BBOX});way["waterway"="riverbank"](${BBOX});way["leisure"="park"](${BBOX});way["landuse"~"grass|forest|recreation_ground"](${BBOX});nwr["name"~"Rangpur|Tajhat|Jahaj Company|Shapla|Payra|Carmichael|Begum Rokeya|Town Hall|Zoo|Chikli|Ghaghat|Collectorate|Surabhi|Medical College",i](${BBOX}););out center geom;`;
   let lastError;
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
@@ -256,6 +346,7 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   const roads = ways.filter(item => item.tags?.highway);
   const buildings = ways.filter(item => item.tags?.building);
   const water = ways.filter(item => item.tags?.natural === 'water' || item.tags?.waterway === 'riverbank');
+  const greenSpaces = ways.filter(item => item.tags?.leisure === 'park' || ['grass','forest','recreation_ground'].includes(item.tags?.landuse));
 
   onStatus(`Building city geometry: ${roads.length.toLocaleString()} roads and ${buildings.length.toLocaleString()} building footprints…`);
   const group = new THREE.Group();
@@ -276,6 +367,8 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
   const roadCount = addRoads(group, roads);
   const buildingCount = addBuildings(group, buildings, spawn || { x: 0, z: 0 });
   const waterCount = addWater(group, water);
+  const greenSpaceCount = addGreenSpaces(group, greenSpaces);
+  const streetDetails = addStreetDetails(group, roads, spawn || { x: 0, z: 0 });
   const landmarkCount = addLandmarks(group, data.elements || []);
   scene.add(group);
 
@@ -284,6 +377,9 @@ export async function loadRangpurOSM(scene, onStatus = () => {}) {
     roadWays: roadCount,
     buildingFootprints: buildingCount,
     waterFeatures: waterCount,
+    greenSpaces: greenSpaceCount,
+    trees: streetDetails.trees,
+    streetLights: streetDetails.streetLights,
     landmarks: landmarkCount,
     spawn,
     source: '© OpenStreetMap contributors',
